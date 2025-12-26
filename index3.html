@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>旅行割り勘 精算ツール（交通費自動計算＋送金案）</title>
+  <style>
+    :root { --b:#ddd; --bg:#fff; --muted:#666; --ok:#0a7; --ng:#c22; }
+    body{
+      font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+      margin:14px; line-height:1.35; background:#fafafa; color:#111;
+    }
+    h1{font-size:18px;margin:0 0 10px;}
+    h2{font-size:15px;margin:0 0 8px;}
+    h3{font-size:13px;margin:10px 0 6px;color:#222;}
+    .card{background:var(--bg);border:1px solid var(--b);border-radius:12px;padding:12px;margin:12px 0;}
+    label{display:block;font-size:12px;margin-top:10px;color:#222;}
+    input,select,textarea,button{
+      width:100%;font-size:16px;padding:10px;margin-top:4px;border-radius:10px;
+      border:1px solid #ccc;box-sizing:border-box;background:#fff;
+    }
+    textarea{min-height:110px;}
+    button{background:#0a7;color:#fff;border:none;cursor:pointer;}
+    button.sub{background:#555;}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+    .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;}
+    .row4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;}
+    .small{font-size:12px;color:var(--muted);}
+    .status{font-size:12px;margin-top:8px;}
+    .ok{color:var(--ok);}
+    .ng{color:var(--ng);}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,"Cascadia Mono","Segoe UI Mono",monospace;}
+    table{width:100%;border-collapse:collapse;font-size:13px;}
+    th,td{border-bottom:1px solid #eee;padding:6px 4px;text-align:left;vertical-align:top;}
+    th{color:#333;font-weight:600;}
+    .warn{color:var(--ng);font-size:12px;margin-top:6px;}
+    .hide{display:none!important;}
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#f1f1f1;color:#333;font-size:12px;margin-left:6px;}
+    .btnrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px;}
+    @media (max-width:480px){
+      .row4{grid-template-columns:1fr 1fr;}
+    }
+  </style>
+</head>
+<body>
+  <h1>旅行割り勘 精算ツール（交通費自動計算＋送金案）</h1>
+
+  <div class="card">
+    <h2>① 参加者</h2>
+    <div class="row2">
+      <div>
+        <label>人数（最小1）</label>
+        <input id="people" type="number" min="1" value="3" inputmode="numeric" />
+      </div>
+      <div>
+        <label>端数処理（送金に適用）</label>
+        <div class="row2">
+          <select id="roundUnit">
+            <option value="1">1円</option>
+            <option value="10">10円</option>
+            <option value="100">100円</option>
+          </select>
+          <select id="roundMode">
+            <option value="ceil">切り上げ</option>
+            <option value="round" selected>四捨五入</option>
+            <option value="floor">切り捨て</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div id="membersBox" class="row3" style="margin-top:6px;"></div>
+    <p class="small">※メンバー名は後で変更OK。人数変更で末尾が増減します。</p>
+  </div>
+
+  <div class="card">
+    <h2>② 交通費（自動計算）</h2>
+
+    <div class="row3">
+      <div>
+        <label>道</label>
+        <select id="routeMode">
+          <option value="same" selected>同じ道（片道×2）</option>
+          <option value="diff">違う道（往路＋復路）</option>
+        </select>
+      </div>
+      <div>
+        <label>ガソリン価格（円/L）</label>
+        <input id="yenPerL" type="number" min="0" value="150" inputmode="numeric" />
+      </div>
+      <div>
+        <label>燃費（km/L）</label>
+        <input id="kmPerL" type="number" min="0" value="17" inputmode="decimal" />
+      </div>
+    </div>
+
+    <div class="row3" id="distSame">
+      <div>
+        <label>片道距離（km）</label>
+        <input id="oneWayKm" type="number" min="0" value="0" inputmode="decimal" />
+      </div>
+      <div>
+        <label>往復距離（自動）</label>
+        <input id="roundTripKmView" type="text" readonly />
+      </div>
+      <div>
+        <label>ガソリン代（自動）</label>
+        <input id="gasFeeView" type="text" readonly />
+      </div>
+    </div>
+
+    <div class="row3 hide" id="distDiff">
+      <div>
+        <label>往路距離（km）</label>
+        <input id="outKm" type="number" min="0" value="0" inputmode="decimal" />
+      </div>
+      <div>
+        <label>復路距離（km）</label>
+        <input id="backKm" type="number" min="0" value="0" inputmode="decimal" />
+      </div>
+      <div>
+        <label>往復距離（自動）</label>
+        <input id="roundTripKmView2" type="text" readonly />
+      </div>
+    </div>
+
+    <div class="row3">
+      <div>
+        <label>ETC</label>
+        <select id="etcMode">
+          <option value="with" selected>あり</option>
+          <option value="without">なし</option>
+        </select>
+      </div>
+      <div id="etcWithBox">
+        <label>ETC料金（円）</label>
+        <input id="etcFee" type="number" min="0" value="0" inputmode="numeric" />
+      </div>
+      <div id="etcWithoutBox" class="hide">
+        <label>非ETC料金（円）</label>
+        <input id="nonEtcFee" type="number" min="0" value="0" inputmode="numeric" />
+      </div>
+    </div>
+
+    <div class="row3">
+      <div>
+        <label>レンタカー</label>
+        <select id="rentMode">
+          <option value="no" selected>なし</option>
+          <option value="yes">あり</option>
+        </select>
+      </div>
+      <div id="rentBox" class="hide">
+        <label>レンタカー代（円）</label>
+        <input id="rentFee" type="number" min="0" value="0" inputmode="numeric" />
+      </div>
+      <div>
+        <label>交通費合計（自動）</label>
+        <input id="transportTotalView" type="text" readonly />
+      </div>
+    </div>
+
+    <h3>交通費の立替</h3>
+    <div class="row3">
+      <div>
+        <label>支払者</label>
+        <select id="payer_transport"></select>
+      </div>
+      <div>
+        <label>支払額（円）</label>
+        <input id="paid_transport" type="number" min="0" value="0" inputmode="numeric" />
+      </div>
+      <div>
+        <label>状態</label>
+        <div id="warn_transport" class="status small"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>③ 宿 / ご飯 / 娯楽 / その他（合計入力）</h2>
+
+    <div class="row2">
+      <div>
+        <h3>宿</h3>
+        <label>合計（円）</label>
+        <input id="lodgingTotal" type="number" min="0" value="0" inputmode="numeric" />
+        <div class="row2">
+          <div>
+            <label>支払者</label>
+            <select id="payer_lodging"></select>
+          </div>
+          <div>
+            <label>支払額（円）</label>
+            <input id="paid_lodging" type="number" min="0" value="0" inputmode="numeric" />
+          </div>
+        </div>
+        <div id="warn_lodging" class="warn"></div>
+      </div>
+
+      <div>
+        <h3>ご飯</h3>
+        <label>合計（円）</label>
+        <input id="foodTotal" type="number" min="0" value="0" inputmode="numeric" />
+        <div class="row2">
+          <div>
+            <label>支払者</label>
+            <select id="payer_food"></select>
+          </div>
+          <div>
+            <label>支払額（円）</label>
+            <input id="paid_food" type="number" min="0" value="0" inputmode="numeric" />
+          </div>
+        </div>
+        <div id="warn_food" class="warn"></div>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div>
+        <h3>娯楽</h3>
+        <label>合計（円）</label>
+        <input id="funTotal" type="number" min="0" value="0" inputmode="numeric" />
+        <div class="row2">
+          <div>
+            <label>支払者</label>
+            <select id="payer_fun"></select>
+          </div>
+          <div>
+            <label>支払額（円）</label>
+            <input id="paid_fun" type="number" min="0" value="0" inputmode="numeric" />
+          </div>
+        </div>
+        <div id="warn_fun" class="warn"></div>
+      </div>
+
+      <div>
+        <h3>その他</h3>
+        <label>合計（円）</label>
+        <input id="otherTotal" type="number" min="0" value="0" inputmode="numeric" />
+        <div class="row2">
+          <div>
+            <label>支払者</label>
+            <select id="payer_other"></select>
+          </div>
+          <div>
+            <label>支払額（円）</label>
+            <input id="paid_other" type="number" min="0" value="0" inputmode="numeric" />
+          </div>
+        </div>
+        <div id="warn_other" class="warn"></div>
+      </div>
+    </div>
+
+    <p class="small">※立替の支払額が合計と一致しない場合は警告します（計算は続行）。</p>
+  </div>
+
+  <div class="card">
+    <h2>④ 結果</h2>
+    <div class="btnrow">
+      <button id="calcBtn">計算</button>
+      <button id="copyBtn" class="sub">コピー</button>
+      <button id="clearBtn" class="sub">保存クリア</button>
+    </div>
+
+    <div id="copyStatus" class="status ok" style="display:none;">コピーしました</div>
+
+    <h3>カテゴリ別（合計 / 1人あたり）</h3>
+    <table>
+      <thead>
+        <tr><th>項目</th><th>合計</th><th>1人あたり</th></tr>
+      </thead>
+      <tbody id="catTable"></tbody>
+      <tfoot>
+        <tr><th>総額</th><th id="grandTotalCell"></th><th id="grandPerCell"></th></tr>
+      </tfoot>
+    </table>
+
+    <div id="adjustNote" class="status small"></div>
+
+    <h3>メンバー別（本来負担 / 実支払 / 差額）</h3>
+    <table>
+      <thead>
+        <tr><th>メンバー</th><th>本来負担</th><th>実支払</th><th>差額</th></tr>
+      </thead>
+      <tbody id="memberTable"></tbody>
+    </table>
+
+    <h3>精算（送金案）</h3>
+    <div id="transferBox" class="mono" style="white-space:pre-wrap;"></div>
+
+    <h3>コピー用テキスト</h3>
+    <textarea id="copyArea" class="mono" readonly></textarea>
+  </div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const LS_KEY = "trip_split_v1";
+
+  const CATEGORY = [
+    { key:"transport", name:"交通費", totalId:null, payerSel:"payer_transport", paidId:"paid_transport", warnId:"warn_transport", totalFrom:"transportAuto" },
+    { key:"lodging",  name:"宿",     totalId:"lodgingTotal", payerSel:"payer_lodging",  paidId:"paid_lodging",  warnId:"warn_lodging" },
+    { key:"food",     name:"ご飯",   totalId:"foodTotal",    payerSel:"payer_food",     paidId:"paid_food",     warnId:"warn_food" },
+    { key:"fun",      name:"娯楽",   totalId:"funTotal",     payerSel:"payer_fun",      paidId:"paid_fun",      warnId:"warn_fun" },
+    { key:"other",    name:"その他", totalId:"otherTotal",   payerSel:"payer_other",    paidId:"paid_other",    warnId:"warn_other" },
+  ];
+
+  // ---------- helpers ----------
+  function toNum(v){
+    const n = Number(String(v ?? "").trim());
+    return Number.isFinite(n) ? n : 0;
+  }
+  function toInt(v){
+    const n = Math.floor(toNum(v));
+    return n > 0 ? n : 0;
+  }
+  function yen(n){ return `${Math.round(n).toLocaleString()}円`; }
+  function safePeople(){
+    const n = toInt($("people").value);
+    return Math.max(1, n);
+  }
+  function defaultMemberName(i){
+    // A, B, C... Z, AA, AB...
+    const A = "A".charCodeAt(0);
+    let x = i;
+    let s = "";
+    while(true){
+      s = String.fromCharCode(A + (x % 26)) + s;
+      x = Math.floor(x / 26) - 1;
+      if(x < 0) break;
+    }
+    return s;
+  }
+
+  // round signed to unit using abs
+  function roundSignedToUnit(x, unit, mode){
+    const sign = x >= 0 ? 1 : -1;
+    const abs = Math.abs(x);
+    let r;
+    if(mode === "ceil")  r = Math.ceil(abs / unit) * unit;
+    if(mode === "floor") r = Math.floor(abs / unit) * unit;
+    if(mode === "round") r = Math.round(abs / unit) * unit;
+    return sign * r;
+  }
+
+  // ---------- members UI ----------
+  function getMemberNames(){
+    const n = safePeople();
+    const names = [];
+    for(let i=0;i<n;i++){
+      const el = $(`member_${i}`);
+      names.push((el?.value || defaultMemberName(i)).trim() || defaultMemberName(i));
+    }
+    return names;
+  }
+
+  function rebuildMembersUI(){
+    const n = safePeople();
+    const box = $("membersBox");
+    box.innerHTML = "";
+    // make 3 columns on wider screens
+    box.className = "row3";
+    for(let i=0;i<n;i++){
+      const div = document.createElement("div");
+      div.innerHTML = `
+        <label>メンバー${i+1}</label>
+        <input id="member_${i}" type="text" value="${defaultMemberName(i)}" />
+      `;
+      box.appendChild(div);
+      div.querySelector("input").addEventListener("input", () => { rebuildPayerSelects(); scheduleSave(); });
+    }
+    rebuildPayerSelects();
+  }
+
+  function rebuildPayerSelects(){
+    const names = getMemberNames();
+    for(const c of CATEGORY){
+      const sel = $(c.payerSel);
+      const prev = sel.value || "";
+      sel.innerHTML = names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+      // try restore previous if still exists
+      if(names.includes(prev)) sel.value = prev;
+    }
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  // ---------- transport calc ----------
+  function updateTransportUI(){
+    const mode = $("routeMode").value;
+    $("distSame").classList.toggle("hide", mode !== "same");
+    $("distDiff").classList.toggle("hide", mode !== "diff");
+
+    const etc = $("etcMode").value;
+    $("etcWithBox").classList.toggle("hide", etc !== "with");
+    $("etcWithoutBox").classList.toggle("hide", etc !== "without");
+
+    const rent = $("rentMode").value;
+    $("rentBox").classList.toggle("hide", rent !== "yes");
+  }
+
+  function calcTransport(){
+    const routeMode = $("routeMode").value;
+    const yenPerL = toNum($("yenPerL").value);
+    const kmPerL  = toNum($("kmPerL").value);
+
+    let roundTripKm = 0;
+    if(routeMode === "same"){
+      const oneWay = toNum($("oneWayKm").value);
+      roundTripKm = Math.max(0, oneWay * 2);
+      $("roundTripKmView").value = `${roundTripKm.toFixed(1)} km`;
+    }else{
+      const out = toNum($("outKm").value);
+      const back = toNum($("backKm").value);
+      roundTripKm = Math.max(0, out + back);
+      $("roundTripKmView2").value = `${roundTripKm.toFixed(1)} km`;
+    }
+
+    let gas = 0;
+    if(kmPerL > 0 && yenPerL > 0){
+      gas = Math.round((roundTripKm / kmPerL) * yenPerL);
+    }
+    $("gasFeeView").value = yen(gas);
+
+    const etcMode = $("etcMode").value;
+    const etcFee = etcMode === "with" ? toInt($("etcFee").value) : toInt($("nonEtcFee").value);
+
+    const rentMode = $("rentMode").value;
+    const rentFee = rentMode === "yes" ? toInt($("rentFee").value) : 0;
+
+    const total = gas + etcFee + rentFee;
+    $("transportTotalView").value = yen(total);
+
+    // if paid_transport is still 0 and total>0, auto-fill to meet "初期はカテゴリ合計額" の意図
+    const paidEl = $("paid_transport");
+    if(toInt(paidEl.value) === 0 && total > 0){
+      paidEl.value = String(total);
+    }
+
+    return { roundTripKm, gas, etcFee, rentFee, total };
+  }
+
+  // ---------- warnings ----------
+  function setWarn(id, msg){
+    const el = $(id);
+    if(!el) return;
+    el.textContent = msg || "";
+  }
+
+  function checkPayerMismatch(catKey, total, paid){
+    // show warning only if total and paid differ
+    if(catKey === "transport"){
+      setWarn("warn_transport", (total !== paid) ? `⚠ 交通費合計 ${yen(total)} と支払額 ${yen(paid)} が一致していません` : `OK ${yen(total)}（一致）`);
+      return;
+    }
+    const map = { lodging:"warn_lodging", food:"warn_food", fun:"warn_fun", other:"warn_other" };
+    const id = map[catKey];
+    if(!id) return;
+    $(id).textContent = (total !== paid) ? `⚠ 合計 ${yen(total)} と支払額 ${yen(paid)} が一致していません` : "";
+  }
+
+  // ---------- settlement ----------
+  function compute(){
+    const n = safePeople();
+    const names = getMemberNames();
+
+    // transport
+    const t = calcTransport();
+    updateTransportUI();
+
+    // totals
+    const totals = {
+      transport: t.total,
+      lodging: toInt($("lodgingTotal").value),
+      food: toInt($("foodTotal").value),
+      fun: toInt($("funTotal").value),
+      other: toInt($("otherTotal").value),
+    };
+
+    // auto-fill payer amount if still 0 and total>0 (to satisfy "初期はカテゴリ合計額")
+    for(const key of ["lodging","food","fun","other"]){
+      const total = totals[key];
+      const paidEl = $(`paid_${key}`);
+      if(paidEl && toInt(paidEl.value) === 0 && total > 0){
+        paidEl.value = String(total);
+      }
+    }
+
+    // payers (who paid)
+    const paidBy = Object.fromEntries(names.map(nm => [nm, 0]));
+
+    function applyPaid(catKey){
+      const payer = $(`payer_${catKey}`).value || names[0];
+      const paid = toInt($(`paid_${catKey}`).value);
+      paidBy[payer] = (paidBy[payer] || 0) + paid;
+      checkPayerMismatch(catKey, totals[catKey], paid);
+      return { payer, paid };
+    }
+
+    const paidInfo = {
+      transport: applyPaid("transport"),
+      lodging: applyPaid("lodging"),
+      food: applyPaid("food"),
+      fun: applyPaid("fun"),
+      other: applyPaid("other"),
+    };
+
+    const grandTotal = Object.values(totals).reduce((a,b)=>a+b,0);
+    const perExact = grandTotal / n;
+
+    // display category table (per-person is rounded yen)
+    const catRows = [
+      ["交通費", totals.transport],
+      ["宿", totals.lodging],
+      ["ご飯", totals.food],
+      ["娯楽", totals.fun],
+      ["その他", totals.other],
+    ];
+
+    const catTbody = $("catTable");
+    catTbody.innerHTML = "";
+    for(const [label, total] of catRows){
+      const per = Math.round(total / n);
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${label}</td><td>${yen(total)}</td><td>${yen(per)}</td>`;
+      catTbody.appendChild(tr);
+    }
+    $("grandTotalCell").textContent = yen(grandTotal);
+    $("grandPerCell").textContent = yen(Math.round(perExact));
+
+    // compute net exact: + receive, - pay
+    const netExact = names.map(nm => ({
+      name: nm,
+      paid: paidBy[nm] || 0,
+      should: perExact,
+      net: (paidBy[nm] || 0) - perExact
+    }));
+
+    // rounding config
+    const unit = toInt($("roundUnit").value) || 1;
+    const mode = $("roundMode").value || "round";
+
+    // round individual net to unit/mode, then adjust to keep sum zero
+    const netRounded = netExact.map(x => ({
+      name: x.name,
+      paid: x.paid,
+      should: x.should,
+      net: roundSignedToUnit(x.net, unit, mode) // integer yen
+    }));
+
+    const sumNet = netRounded.reduce((a,b)=>a+b.net,0);
+    let adjustMsg = "";
+    if(sumNet !== 0){
+      // need to add (-sumNet) to someone to make sum zero
+      const diff = -sumNet;
+      // choose a target: if diff>0 => need more + (more receive) -> add to largest receiver; else add to largest payer
+      if(diff > 0){
+        let idx = 0;
+        for(let i=1;i<netRounded.length;i++){
+          if(netRounded[i].net > netRounded[idx].net) idx = i;
+        }
+        netRounded[idx].net += diff;
+        adjustMsg = `端数調整：${netRounded[idx].name} に ${yen(diff)} を加算（合計差額の整合）`;
+      }else{
+        let idx = 0;
+        for(let i=1;i<netRounded.length;i++){
+          if(netRounded[i].net < netRounded[idx].net) idx = i;
+        }
+        netRounded[idx].net += diff; // diff is negative
+        adjustMsg = `端数調整：${netRounded[idx].name} に ${yen(diff)} を加算（合計差額の整合）`;
+      }
+    }else{
+      adjustMsg = `端数調整：不要（合計差額0円）`;
+    }
+    $("adjustNote").textContent = `送金端数：${unit}円単位 / ${modeLabel(mode)}。${adjustMsg}`;
+
+    // member table
+    const memTbody = $("memberTable");
+    memTbody.innerHTML = "";
+    for(const m of netRounded){
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${escapeHtml(m.name)}</td>
+        <td>${yen(m.should)}</td>
+        <td>${yen(m.paid)}</td>
+        <td>${m.net >= 0 ? "+" : ""}${yen(m.net)}</td>
+      `;
+      memTbody.appendChild(tr);
+    }
+
+    // transfers using greedy on netRounded
+    const receivers = netRounded.filter(x => x.net > 0).sort((a,b)=>b.net-a.net);
+    const payers = netRounded.filter(x => x.net < 0).map(x => ({...x, net: -x.net})) // make positive need-to-pay
+      .sort((a,b)=>b.net-a.net);
+
+    const transfers = [];
+    let i=0, j=0;
+    while(i < payers.length && j < receivers.length){
+      const pay = payers[i];
+      const recv = receivers[j];
+      const amt = Math.min(pay.net, recv.net);
+      if(amt > 0){
+        transfers.push({ from: pay.name, to: recv.name, amount: amt });
+        pay.net -= amt;
+        recv.net -= amt;
+      }
+      if(pay.net === 0) i++;
+      if(recv.net === 0) j++;
+    }
+
+    // render transfers
+    const tb = $("transferBox");
+    if(!transfers.length){
+      tb.textContent = "送金なし（全員の差額が0円）";
+    }else{
+      tb.textContent = transfers.map(t => `${t.from} → ${t.to} : ${yen(t.amount)}`).join("\n");
+    }
+
+    // build copy text
+    const lines = [];
+    lines.push(`【人数】${n}人`);
+    lines.push(`【交通費】合計${yen(totals.transport)} / 1人${yen(Math.round(totals.transport/n))}`);
+    lines.push(`【宿】合計${yen(totals.lodging)} / 1人${yen(Math.round(totals.lodging/n))}`);
+    lines.push(`【ご飯】合計${yen(totals.food)} / 1人${yen(Math.round(totals.food/n))}`);
+    lines.push(`【娯楽】合計${yen(totals.fun)} / 1人${yen(Math.round(totals.fun/n))}`);
+    lines.push(`【その他】合計${yen(totals.other)} / 1人${yen(Math.round(totals.other/n))}`);
+    lines.push(`【総額】合計${yen(grandTotal)} / 1人あたり${yen(Math.round(perExact))}`);
+    lines.push("");
+    lines.push("【立替（支払者）】");
+    lines.push(`交通費：${paidInfo.transport.payer} ${yen(paidInfo.transport.paid)}`);
+    lines.push(`宿：${paidInfo.lodging.payer} ${yen(paidInfo.lodging.paid)}`);
+    lines.push(`ご飯：${paidInfo.food.payer} ${yen(paidInfo.food.paid)}`);
+    lines.push(`娯楽：${paidInfo.fun.payer} ${yen(paidInfo.fun.paid)}`);
+    lines.push(`その他：${paidInfo.other.payer} ${yen(paidInfo.other.paid)}`);
+    lines.push("");
+    lines.push("【精算（送金）】");
+    if(!transfers.length){
+      lines.push("送金なし");
+    }else{
+      transfers.forEach(t => lines.push(`${t.from} → ${t.to} : ${yen(t.amount)}`));
+    }
+
+    $("copyArea").value = lines.join("\n");
+
+    scheduleSave();
+  }
+
+  function modeLabel(mode){
+    if(mode==="ceil") return "切り上げ";
+    if(mode==="floor") return "切り捨て";
+    return "四捨五入";
+  }
+
+  // ---------- clipboard ----------
+  async function copy(){
+    const text = $("copyArea").value || "";
+    if(!text.trim()) return;
+    try{
+      await navigator.clipboard.writeText(text);
+      $("copyStatus").style.display = "block";
+      setTimeout(()=> $("copyStatus").style.display="none", 1200);
+    }catch{
+      alert("コピーに失敗しました。ブラウザの権限設定をご確認ください。");
+    }
+  }
+
+  // ---------- localStorage ----------
+  let saveTimer = null;
+  function scheduleSave(){
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 200);
+  }
+
+  function snapshot(){
+    const n = safePeople();
+    const names = [];
+    for(let i=0;i<n;i++) names.push($(`member_${i}`)?.value ?? defaultMemberName(i));
+
+    const obj = {
+      people: n,
+      members: names,
+      roundUnit: $("roundUnit").value,
+      roundMode: $("roundMode").value,
+
+      routeMode: $("routeMode").value,
+      yenPerL: $("yenPerL").value,
+      kmPerL: $("kmPerL").value,
+      oneWayKm: $("oneWayKm").value,
+      outKm: $("outKm").value,
+      backKm: $("backKm").value,
+
+      etcMode: $("etcMode").value,
+      etcFee: $("etcFee").value,
+      nonEtcFee: $("nonEtcFee").value,
+
+      rentMode: $("rentMode").value,
+      rentFee: $("rentFee").value,
+
+      lodgingTotal: $("lodgingTotal").value,
+      foodTotal: $("foodTotal").value,
+      funTotal: $("funTotal").value,
+      otherTotal: $("otherTotal").value,
+
+      payer_transport: $("payer_transport").value,
+      payer_lodging: $("payer_lodging").value,
+      payer_food: $("payer_food").value,
+      payer_fun: $("payer_fun").value,
+      payer_other: $("payer_other").value,
+
+      paid_transport: $("paid_transport").value,
+      paid_lodging: $("paid_lodging").value,
+      paid_food: $("paid_food").value,
+      paid_fun: $("paid_fun").value,
+      paid_other: $("paid_other").value,
+    };
+    return obj;
+  }
+
+  function saveNow(){
+    try{
+      localStorage.setItem(LS_KEY, JSON.stringify(snapshot()));
+    }catch{}
+  }
+
+  function restore(){
+    let raw = null;
+    try{ raw = localStorage.getItem(LS_KEY); }catch{}
+    if(!raw) return;
+
+    let obj = null;
+    try{ obj = JSON.parse(raw); }catch{ return; }
+    if(!obj) return;
+
+    if(obj.people) $("people").value = String(Math.max(1, toInt(obj.people)));
+
+    rebuildMembersUI();
+    // restore names
+    const n = safePeople();
+    if(Array.isArray(obj.members)){
+      for(let i=0;i<n;i++){
+        const v = (obj.members[i] ?? defaultMemberName(i));
+        const el = $(`member_${i}`);
+        if(el) el.value = v;
+      }
+    }
+    rebuildPayerSelects();
+
+    // restore selects/inputs
+    if(obj.roundUnit) $("roundUnit").value = obj.roundUnit;
+    if(obj.roundMode) $("roundMode").value = obj.roundMode;
+
+    if(obj.routeMode) $("routeMode").value = obj.routeMode;
+    if(obj.yenPerL != null) $("yenPerL").value = obj.yenPerL;
+    if(obj.kmPerL != null) $("kmPerL").value = obj.kmPerL;
+    if(obj.oneWayKm != null) $("oneWayKm").value = obj.oneWayKm;
+    if(obj.outKm != null) $("outKm").value = obj.outKm;
+    if(obj.backKm != null) $("backKm").value = obj.backKm;
+
+    if(obj.etcMode) $("etcMode").value = obj.etcMode;
+    if(obj.etcFee != null) $("etcFee").value = obj.etcFee;
+    if(obj.nonEtcFee != null) $("nonEtcFee").value = obj.nonEtcFee;
+
+    if(obj.rentMode) $("rentMode").value = obj.rentMode;
+    if(obj.rentFee != null) $("rentFee").value = obj.rentFee;
+
+    if(obj.lodgingTotal != null) $("lodgingTotal").value = obj.lodgingTotal;
+    if(obj.foodTotal != null) $("foodTotal").value = obj.foodTotal;
+    if(obj.funTotal != null) $("funTotal").value = obj.funTotal;
+    if(obj.otherTotal != null) $("otherTotal").value = obj.otherTotal;
+
+    // payer selects restore after options exist
+    const payerIds = ["payer_transport","payer_lodging","payer_food","payer_fun","payer_other"];
+    for(const id of payerIds){
+      if(obj[id] && [...$(id).options].some(o=>o.value===obj[id])) $(id).value = obj[id];
+    }
+
+    const paidIds = ["paid_transport","paid_lodging","paid_food","paid_fun","paid_other"];
+    for(const id of paidIds){
+      if(obj[id] != null) $(id).value = obj[id];
+    }
+
+    updateTransportUI();
+  }
+
+  function clearSaved(){
+    try{ localStorage.removeItem(LS_KEY); }catch{}
+    location.reload();
+  }
+
+  // ---------- events wiring ----------
+  function onAnyChange(){
+    compute();
+  }
+
+  $("people").addEventListener("input", () => {
+    rebuildMembersUI();
+    compute();
+  });
+
+  // transport events
+  ["routeMode","yenPerL","kmPerL","oneWayKm","outKm","backKm","etcMode","etcFee","nonEtcFee","rentMode","rentFee"].forEach(id=>{
+    $(id).addEventListener("input", onAnyChange);
+    $(id).addEventListener("change", () => { updateTransportUI(); onAnyChange(); });
+  });
+
+  // category totals + payer
+  ["lodgingTotal","foodTotal","funTotal","otherTotal",
+   "payer_transport","payer_lodging","payer_food","payer_fun","payer_other",
+   "paid_transport","paid_lodging","paid_food","paid_fun","paid_other",
+   "roundUnit","roundMode"
+  ].forEach(id=>{
+    $(id).addEventListener("input", onAnyChange);
+    $(id).addEventListener("change", onAnyChange);
+  });
+
+  $("calcBtn").addEventListener("click", (e)=>{ e.preventDefault(); compute(); });
+  $("copyBtn").addEventListener("click", async (e)=>{ e.preventDefault(); if(!($("copyArea").value||"").trim()) compute(); await copy(); });
+  $("clearBtn").addEventListener("click", (e)=>{ e.preventDefault(); clearSaved(); });
+
+  // ---------- init ----------
+  function init(){
+    rebuildMembersUI();
+    updateTransportUI();
+    restore();
+    // after restore, ensure UI toggles
+    updateTransportUI();
+    compute();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
